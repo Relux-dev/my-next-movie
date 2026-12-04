@@ -1,0 +1,85 @@
+name: iOS
+
+# Builds the app and runs every unit test on an iPhone simulator,
+# the same as Product > Test (⌘U) in Xcode.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Pick an iPhone simulator
+        id: simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          phones = [d for runtime, list in devices.items() if "iOS" in runtime for d in list if d["name"].startswith("iPhone")]
+          print(phones[-1]["udid"])
+          ')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$udid"
+
+      - name: Resolve Swift packages
+        run: xcodebuild -resolvePackageDependencies -project MyNextMovie.xcodeproj -scheme MyNextMovie
+
+      - name: Build and test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project MyNextMovie.xcodeproj \
+            -scheme MyNextMovie \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -resultBundlePath TestResults.xcresult \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee xcodebuild.log
+
+      - name: Report findings
+        if: always()
+        run: python3 scripts/ci-annotate.py xcodebuild.log "Build and test"
+
+      - name: Test summary
+        if: always()
+        run: |
+          grep -E "Test run with|tests? in .* suites? (passed|failed)|\*\* TEST" xcodebuild.log | tail -n 5 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: |
+            xcodebuild.log
+            TestResults.xcresult
+
+  format:
+    runs-on: ubuntu-latest
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint
+        run: scripts/lint.sh --strict 2>&1 | tee lint.log
+      - name: Format check
+        if: always()
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          swift format format --in-place --recursive MyNextMovie MyNextMovieTests
+          git diff > format.diff
+      - name: Report findings
+        if: always()
+        run: python3 scripts/ci-annotate.py lint.log "Lint" format.diff || true
