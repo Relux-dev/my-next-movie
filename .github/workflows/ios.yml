@@ -82,4 +82,11 @@ jobs:
           git diff > format.diff
       - name: Report findings
         if: always()
-        run: python3 scripts/ci-annotate.py lint.log "Lint" format.diff || true
+        run: |
+          {
+            grep -E "\.swift:[0-9]+:[0-9]+: (error|warning)" lint.log | sed 's#^.*/MyNextMovie#MyNextMovie#'
+            echo "---- swift-format diff ----"
+            head -n 1500 format.diff
+          } > report.txt
+          message=$(sed -e 's/%/%25/g' report.txt | awk '{ printf "%s%%0A", $0 }')
+          echo "::error title=Lint::$message"
