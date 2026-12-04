@@ -149,7 +149,8 @@ let supabaseAccountService = AccountService(
 /// Rows of the table, the newest first. RLS returns only the rows of the signed in user.
 func fetchCloudSavedMovies() async throws -> [CloudSavedMovie] {
     let client = try requireSupabaseClient()
-    let cloudMovies: [CloudSavedMovie] = try await client
+    let cloudMovies: [CloudSavedMovie] =
+        try await client
         .from(supabaseTableSavedMovies)
         .select()
         .order(supabaseColumnSavedAt, ascending: false)

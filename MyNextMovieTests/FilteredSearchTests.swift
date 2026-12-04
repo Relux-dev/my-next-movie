@@ -72,7 +72,8 @@ struct FilteredSearchTests {
             "Carrie-Anne Moss": #"{"results": [{"id": 530}]}"#,
             "heist": heistSearchJSON,
         ]
-        let filters = makeFilters(people: ["Keanu Reeves", "Carrie-Anne Moss"], keywords: ["heist"])
+        let filters = makeFilters(
+            people: ["Keanu Reeves", "Carrie-Anne Moss"], keywords: ["heist"])
 
         _ = try await searchMoviesByFilters(filters, fetch: testTMDB.fetch)
 

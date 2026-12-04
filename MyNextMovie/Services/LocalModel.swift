@@ -87,7 +87,9 @@ func localModelRequestBody(wish: String) throws -> Data {
     let schema = try JSONSerialization.jsonObject(with: Data(movieFiltersSchema.utf8))
     let systemMessage = ["role": "system", "content": localModelInstructions()]
     let userMessage = ["role": "user", "content": wish]
-    let jsonSchema: [String: Any] = ["name": localModelSchemaName, "strict": true, "schema": schema]
+    let jsonSchema: [String: Any] = [
+        "name": localModelSchemaName, "strict": true, "schema": schema,
+    ]
     let body: [String: Any] = [
         "temperature": 0,
         "max_tokens": localModelMaxAnswerTokens,
