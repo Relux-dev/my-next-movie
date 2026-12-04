@@ -210,7 +210,9 @@ func searchTMDBMoviesByFilters(_ filters: MovieFilters) async throws -> [Movie] 
 /// then one `/discover/movie` request. An unknown person finds nothing,
 /// and so do filters of which nothing is left, because `/discover/movie`
 /// without filters returns the popular movies.
-func searchMoviesByFilters(_ filters: MovieFilters, fetch: TMDBFetch) async throws -> [Movie] {
+func searchMoviesByFilters(_ filters: MovieFilters, fetch: @escaping TMDBFetch) async throws
+    -> [Movie]
+{
     if !filters.title.isEmpty {
         let titleRequest = tmdbNameSearchRequest(path: tmdbSearchPath, name: filters.title)
         let foundMovies = try decodeTMDBMovies(try await fetch(titleRequest))
@@ -276,7 +278,7 @@ func decodeFirstTMDBId(_ data: Data) throws -> Int {
 
 /// Ids of the names in the same order, `noTMDBId` for a name TMDB does not know.
 /// Every name is looked up at the same time.
-private func lookUpTMDBIds(_ names: [String], path: String, fetch: TMDBFetch) async throws
+private func lookUpTMDBIds(_ names: [String], path: String, fetch: @escaping TMDBFetch) async throws
     -> [Int]
 {
     return try await withThrowingTaskGroup(of: (Int, Int).self) { group in
