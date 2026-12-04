@@ -94,7 +94,18 @@ nonisolated struct CountryReleaseDates: Decodable {
 
 nonisolated struct ReleaseDate: Decodable {
     let certification: String
+    let releaseDate: String  // "2026-10-17T00:00:00.000Z"
+    let type: Int  // 2 and 3 are a cinema premiere
 }
+
+let releaseTypeTheatricalLimited = 2
+let releaseTypeTheatrical = 3
+/// A movie usually plays in cinemas for a few weeks.
+let typicalCinemaRunInDays = 42
+/// Characters of the day at the start of "2026-10-17T00:00:00.000Z".
+let releaseDayLength = 10
+let secondsPerDay: TimeInterval = 86400
+let unreadableReleaseDay = -1
 
 nonisolated struct WatchProviderList: Decodable {
     /// The key is a country code, e.g. "PL".
@@ -252,4 +263,41 @@ private func imageURL(baseURL: String, path: String?) -> URL? {
         return nil
     }
     return URL(string: baseURL + imagePath)
+}
+
+/// Whether the cinema premiere in the country was 0 to 42 days before today.
+func isInCinemas(_ details: MovieDetails, regionCode: String, today: Date) -> Bool {
+    for country in details.releaseDates.results where country.countryCode == regionCode {
+        for releaseDate in country.releaseDates {
+            if isRecentCinemaPremiere(releaseDate, today: today) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+/// Days from the release day to today, `-1` for an unreadable or future date.
+func daysSinceReleaseDay(_ releaseDate: String, today: Date) -> Int {
+    let releaseDay = String(releaseDate.prefix(releaseDayLength))
+    let dayFormat = Date.ISO8601FormatStyle().year().month().day()
+    guard let releaseDayStart = try? Date(releaseDay, strategy: dayFormat) else {
+        return unreadableReleaseDay
+    }
+    let secondsSinceRelease = today.timeIntervalSince(releaseDayStart)
+    if secondsSinceRelease < 0 {
+        return unreadableReleaseDay
+    }
+    return Int(secondsSinceRelease / secondsPerDay)
+}
+
+private func isRecentCinemaPremiere(_ releaseDate: ReleaseDate, today: Date) -> Bool {
+    let isCinemaPremiere =
+        releaseDate.type == releaseTypeTheatricalLimited
+        || releaseDate.type == releaseTypeTheatrical
+    if !isCinemaPremiere {
+        return false
+    }
+    let days = daysSinceReleaseDay(releaseDate.releaseDate, today: today)
+    return days >= 0 && days <= typicalCinemaRunInDays
 }

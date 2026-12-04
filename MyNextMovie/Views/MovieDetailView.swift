@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 private let backdropHeight: CGFloat = 440
@@ -10,6 +11,7 @@ private let posterShadowOffset: CGFloat = 10
 struct MovieDetailView: View {
     let movie: Movie
     @State private var viewModel: MovieDetailViewModel
+    @State private var isShowingCinemas = false
 
     init(movie: Movie, loadDetails: @escaping MovieDetailsLoader) {
         self.movie = movie
@@ -23,13 +25,38 @@ struct MovieDetailView: View {
             VStack(alignment: .leading, spacing: spacingExtraLarge) {
                 MovieBackdrop(movie: movie)
                 MovieInfo(movie: movie, details: viewModel.details).padding(.horizontal)
+                nowInCinemas
                 detailsContent
             }
             .padding(.bottom, spacingHuge)
         }
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { SaveMovieButton(movie: movie) }
+        .sheet(isPresented: $isShowingCinemas) { cinemaMap }
         .task { await viewModel.loadIfNeeded() }
+    }
+
+    /// TMDB does not know the showtimes, only the cinema premiere in each country.
+    @ViewBuilder
+    private var nowInCinemas: some View {
+        if isInCinemas(viewModel.details, regionCode: watchRegionCode, today: Date.now) {
+            NowInCinemas(showCinemas: showCinemas).padding(.horizontal)
+        }
+    }
+
+    private func showCinemas() {
+        isShowingCinemas = true
+    }
+
+    /// The same map as on the Cinemas tab, in a sheet with a Done button.
+    private var cinemaMap: some View {
+        let viewModel = CinemaMapViewModel(
+            cinemas: wroclawCinemas,
+            findUserLocation: findUserLocation,
+            lastKnownLocation: lastKnownUserLocation
+        )
+        return CinemaMapView(viewModel: viewModel, findRoute: findMapKitRoute, placement: .sheet)
     }
 
     /// The movie from the list stays on screen while the details load and when they fail.
@@ -45,6 +72,24 @@ struct MovieDetailView: View {
             ErrorView(title: "Could not load details", message: viewModel.errorMessage) {
                 Task { await viewModel.load() }
             }
+        }
+    }
+}
+
+/// Shown while the movie plays in cinemas: opens the map of cinemas.
+private struct NowInCinemas: View {
+    let showCinemas: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacingSmall) {
+            Button(action: showCinemas) {
+                Label("Now in Cinemas", systemImage: symbolNameCinema).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            Text("See the cinemas near you. Showtimes are on each cinema's website.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -172,4 +217,5 @@ private struct GenreRow: View {
             MovieDetailView(movie: movies[0], loadDetails: fetchMovieDetails)
         }
     }
+    .modelContainer(for: storedModelTypes, inMemory: true)
 }

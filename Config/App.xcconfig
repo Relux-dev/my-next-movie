@@ -29,5 +29,10 @@ ENABLE_USER_SCRIPT_SANDBOXING = NO
 TMDB_API_KEY =
 SUPABASE_URL =
 SUPABASE_ANON_KEY =
+// Lab 7, path B: address of llama-server on this Mac. Empty means path A, through Supabase.
+LOCAL_MODEL_URL =
 
 #include? "Secrets.xcconfig"
+
+// Without it iOS does not ask for the location and the app quits.
+INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = My Next Movie shows the cinemas near you on the map.

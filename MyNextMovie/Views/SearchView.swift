@@ -1,18 +1,25 @@
+import SwiftData
 import SwiftUI
 
 /// How long to wait after the last keystroke before searching.
 private let searchDelayAfterTyping = Duration.milliseconds(300)
 
-private let searchResultThumbnailWidth: CGFloat = 56
-private let searchResultTitleMaxLines = 2
 private let searchInputKeySeparator = "|"
 
 struct SearchView: View {
     @State private var viewModel: SearchViewModel
+    @State private var wishViewModel: WishSearchViewModel
+    @State private var isShowingAIResults = false
+    @Environment(\.modelContext) private var modelContext
     private let loadDetails: MovieDetailsLoader
 
-    init(viewModel: SearchViewModel, loadDetails: @escaping MovieDetailsLoader) {
+    init(
+        viewModel: SearchViewModel,
+        wishViewModel: WishSearchViewModel,
+        loadDetails: @escaping MovieDetailsLoader
+    ) {
         _viewModel = State(initialValue: viewModel)
+        _wishViewModel = State(initialValue: wishViewModel)
         self.loadDetails = loadDetails
     }
 
@@ -20,10 +27,18 @@ struct SearchView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 genreFilter
+                aiLine
                 content.frame(maxHeight: .infinity)
             }
             .navigationTitle("Search")
-            .searchable(text: $viewModel.query, prompt: "Title or keyword")
+            .searchable(text: $viewModel.query, prompt: "Title, keyword or a wish")
+            .onSubmit(of: .search, askAI)
+            .onChange(of: viewModel.query) {
+                isShowingAIResults = false
+            }
+            .onChange(of: viewModel.selectedGenreId) {
+                isShowingAIResults = false
+            }
             .navigationDestination(for: Movie.self, destination: movieDetail)
             .task(id: searchInputKey(viewModel.query, viewModel.selectedGenreId)) {
                 await searchAfterPause()
@@ -39,15 +54,34 @@ struct SearchView: View {
         GenreFilter(selectedGenreId: viewModel.selectedGenreId, toggleGenre: viewModel.toggleGenre)
     }
 
+    /// The "Ask AI" button while there is text, and the filters of the model once it answers.
+    @ViewBuilder
+    private var aiLine: some View {
+        if isShowingAIResults {
+            AIFiltersLine(wishViewModel: wishViewModel)
+        } else if hasQuery {
+            Button(action: askAI) {
+                Label("Ask AI", systemImage: symbolNameWish)
+            }
+            .buttonStyle(.bordered)
+            .padding(.bottom, spacingSmall)
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
+        if isShowingAIResults {
+            wishResults
+        } else {
+            plainResults
+        }
+    }
+
+    @ViewBuilder
+    private var plainResults: some View {
         switch viewModel.state {
         case .idle:
-            ContentUnavailableView(
-                "Find a movie",
-                systemImage: symbolNameSearch,
-                description: Text("Search by title or keyword, or pick a genre.")
-            )
+            SearchStartView(selectQuery: selectQuery)
         case .loading:
             ProgressView()
         case .loaded:
@@ -57,6 +91,42 @@ struct SearchView: View {
                 Task { await viewModel.search() }
             }
         }
+    }
+
+    @ViewBuilder
+    private var wishResults: some View {
+        switch wishViewModel.state {
+        case .idle, .loading:
+            ProgressView()
+        case .loaded:
+            SearchResults(movies: wishViewModel.movies, query: wishViewModel.wish)
+        case .failed:
+            ErrorView(title: "Search failed", message: wishViewModel.errorMessage) {
+                Task { await wishViewModel.search() }
+            }
+        }
+    }
+
+    private var hasQuery: Bool {
+        return !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The button and the Search key both search with the model.
+    /// The search is remembered in the history only then, not after every letter.
+    private func askAI() {
+        if !hasQuery {
+            return
+        }
+        recordSearch(modelContext, query: viewModel.query, now: Date.now)
+        wishViewModel.wish = String(viewModel.query.prefix(maxWishLength))
+        isShowingAIResults = true
+        Task { await wishViewModel.search() }
+    }
+
+    /// A tapped entry of the history goes into the search field and back to the top.
+    private func selectQuery(_ query: String) {
+        viewModel.query = query
+        recordSearch(modelContext, query: query, now: Date.now)
     }
 
     /// Waits until the user stops typing. Every keystroke cancels the previous wait.
@@ -72,6 +142,85 @@ struct SearchView: View {
 /// Changes whenever the search input changes, which restarts the search task.
 private func searchInputKey(_ query: String, _ selectedGenreId: Int) -> String {
     return String(selectedGenreId) + searchInputKeySeparator + query
+}
+
+/// A gray line with the filters of the model, or why the sentence was searched as a title.
+private struct AIFiltersLine: View {
+    let wishViewModel: WishSearchViewModel
+
+    var body: some View {
+        Label(text, systemImage: symbolNameWish)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.vertical, spacingSmall)
+            .background(Color(.secondarySystemBackground))
+    }
+
+    private var text: String {
+        if wishViewModel.state == .loading {
+            return "Asking AI..."
+        }
+        if wishViewModel.isPlainSearch {
+            return "Searched as a title. " + wishViewModel.plainSearchReason
+        }
+        return filtersSummary(wishViewModel.filters)
+    }
+}
+
+/// Before the first search: the recent searches, or a hint when there are none.
+private struct SearchStartView: View {
+    let selectQuery: (String) -> Void
+
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \SearchHistoryEntry.searchedAt, order: .reverse)
+    private var searchHistory: [SearchHistoryEntry]
+
+    @ViewBuilder
+    var body: some View {
+        if searchHistory.isEmpty {
+            ContentUnavailableView(
+                "Find a movie",
+                systemImage: symbolNameSearch,
+                description: Text("Search by title or keyword, pick a genre, or ask AI.")
+            )
+        } else {
+            List {
+                historySection
+            }
+            .listStyle(.plain)
+        }
+    }
+
+    private var historySection: some View {
+        Section {
+            historyRows
+        } header: {
+            historyHeader
+        }
+    }
+
+    private var historyRows: some View {
+        ForEach(searchHistory.prefix(maxSearchHistoryCount)) { entry in
+            Button {
+                selectQuery(entry.query)
+            } label: {
+                Label(entry.query, systemImage: symbolNameSearchHistory)
+            }
+        }
+    }
+
+    private var historyHeader: some View {
+        HStack {
+            Text("Recent Searches")
+            Spacer()
+            Button("Clear") {
+                clearSearchHistory(modelContext)
+            }
+        }
+    }
 }
 
 /// Every genre from `genreTable` as a chip in one row that scrolls sideways.
@@ -106,62 +255,15 @@ private struct GenreFilter: View {
     }
 }
 
-/// Found movies as a list, or a "no results" message when nothing matches.
-private struct SearchResults: View {
-    let movies: [Movie]
-    let query: String
-
-    @ViewBuilder
-    var body: some View {
-        if movies.isEmpty {
-            ContentUnavailableView.search(text: query)
-        } else {
-            List(movies) { movie in
-                SearchResultRow(movie: movie)
-            }
-            .listStyle(.plain)
-        }
-    }
-}
-
-/// One found movie: a small poster on the left, the title, subtitle and rating on the right.
-/// Tapping it opens the movie details.
-private struct SearchResultRow: View {
-    let movie: Movie
-
-    var body: some View {
-        NavigationLink(value: movie) {
-            HStack(spacing: spacingMedium) {
-                thumbnail
-                details
-            }
-            .padding(.vertical, spacingExtraSmall)
-        }
-    }
-
-    private var thumbnail: some View {
-        PosterView(movie: movie, cornerRadius: thumbnailCornerRadius)
-            .frame(width: searchResultThumbnailWidth)
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: spacingExtraSmall) {
-            Text(movie.title)
-                .font(.headline)
-                .lineLimit(searchResultTitleMaxLines)
-            Text(movieSubtitle(movie))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text(ratingWithStar(movie))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
 #Preview {
     SearchView(
         viewModel: SearchViewModel(searchMovies: searchTMDBMovies),
+        wishViewModel: WishSearchViewModel(
+            parseWish: chosenWishParser(),
+            searchByFilters: searchTMDBMoviesByFilters,
+            searchByText: searchTMDBMovies
+        ),
         loadDetails: fetchMovieDetails
     )
+    .modelContainer(for: storedModelTypes, inMemory: true)
 }

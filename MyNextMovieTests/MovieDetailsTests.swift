@@ -31,8 +31,19 @@ private let matrixDetailsJSON = """
       },
       "release_dates": {
         "results": [
-          {"iso_3166_1": "PL", "release_dates": [{"certification": ""}, {"certification": "16"}]},
-          {"iso_3166_1": "US", "release_dates": [{"certification": "R"}]}
+          {
+            "iso_3166_1": "PL",
+            "release_dates": [
+              {"certification": "", "release_date": "1999-06-25T00:00:00.000Z", "type": 3},
+              {"certification": "16", "release_date": "2000-01-14T00:00:00.000Z", "type": 5}
+            ]
+          },
+          {
+            "iso_3166_1": "US",
+            "release_dates": [
+              {"certification": "R", "release_date": "1999-03-31T00:00:00.000Z", "type": 3}
+            ]
+          }
         ]
       },
       "watch/providers": {
@@ -228,16 +239,81 @@ struct MovieDetailsTests {
     }
 }
 
+/// 6 November 2026, the day the cinema tests pretend is today.
+private let testToday = Date(timeIntervalSince1970: 1_793_923_200)
+
+@MainActor
+struct InCinemasTests {
+    @Test func recentCinemaPremiereIsInCinemas() {
+        let details = makeDetailsWithPremiere("2026-10-17", type: releaseTypeTheatrical)
+
+        #expect(isInCinemas(details, regionCode: regionCodePoland, today: testToday))
+        #expect(daysSinceReleaseDay("2026-10-17T00:00:00.000Z", today: testToday) == 20)
+    }
+
+    @Test func limitedReleaseCountsToo() {
+        let details = makeDetailsWithPremiere("2026-11-06", type: releaseTypeTheatricalLimited)
+
+        #expect(isInCinemas(details, regionCode: regionCodePoland, today: testToday))
+    }
+
+    @Test func oldPremiereIsNotInCinemas() {
+        let details = makeDetailsWithPremiere("2026-09-01", type: releaseTypeTheatrical)
+
+        #expect(!isInCinemas(details, regionCode: regionCodePoland, today: testToday))
+    }
+
+    @Test func futurePremiereIsNotInCinemasYet() {
+        let details = makeDetailsWithPremiere("2026-11-20", type: releaseTypeTheatrical)
+
+        #expect(!isInCinemas(details, regionCode: regionCodePoland, today: testToday))
+        #expect(daysSinceReleaseDay("2026-11-20T00:00:00.000Z", today: testToday) == -1)
+    }
+
+    @Test func digitalReleaseIsNotCinema() {
+        let digitalReleaseType = 4
+        let details = makeDetailsWithPremiere("2026-10-17", type: digitalReleaseType)
+
+        #expect(!isInCinemas(details, regionCode: regionCodePoland, today: testToday))
+    }
+
+    @Test func premiereInAnotherCountryDoesNotCount() {
+        let details = makeDetailsWithPremiere("2026-10-17", type: releaseTypeTheatrical)
+
+        #expect(!isInCinemas(details, regionCode: regionCodeUSA, today: testToday))
+    }
+
+    @Test func unreadableDateIsNotInCinemas() {
+        let details = makeDetailsWithPremiere("soon", type: releaseTypeTheatrical)
+
+        #expect(!isInCinemas(details, regionCode: regionCodePoland, today: testToday))
+        #expect(daysSinceReleaseDay("soon", today: testToday) == -1)
+    }
+}
+
+/// Details with one premiere in Poland, on the day at midnight.
+@MainActor
+private func makeDetailsWithPremiere(_ releaseDay: String, type: Int) -> MovieDetails {
+    let releaseDate = releaseDay + "T00:00:00.000Z"
+    let premiere = ReleaseDate(certification: "", releaseDate: releaseDate, type: type)
+    let poland = CountryReleaseDates(countryCode: regionCodePoland, releaseDates: [premiere])
+    return makeMovieDetails(releaseDates: [poland])
+}
+
 /// Short details for testing one function at a time, like `makeMovie`.
 @MainActor
-private func makeMovieDetails(runtime: Int? = nil, videos: [Video] = []) -> MovieDetails {
+private func makeMovieDetails(
+    runtime: Int? = nil,
+    videos: [Video] = [],
+    releaseDates: [CountryReleaseDates] = []
+) -> MovieDetails {
     return MovieDetails(
         id: 1,
         tagline: "",
         runtime: runtime,
         credits: Credits(cast: [], crew: []),
         videos: VideoList(results: videos),
-        releaseDates: ReleaseDateList(results: []),
+        releaseDates: ReleaseDateList(results: releaseDates),
         watchProviders: WatchProviderList(results: [:]),
         recommendations: TMDBMoviePage(results: [])
     )
