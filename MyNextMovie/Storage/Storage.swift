@@ -181,10 +181,11 @@ func cachedResponseData(_ context: ModelContext, key: String) -> Data {
 
 /// Calls `fetch`, saves and returns its result. When `fetch` throws, returns the saved JSON.
 /// When there is none, throws the same error.
+@MainActor
 func fetchWithCacheFallback(
     _ context: ModelContext,
     key: String,
-    fetch: () async throws -> Data
+    fetch: @MainActor () async throws -> Data
 ) async throws -> Data {
     do {
         let freshData = try await fetch()

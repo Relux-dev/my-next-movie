@@ -10,6 +10,7 @@ import SwiftData
 /// 2. movies from the account come to the device, movies gone from the account leave it,
 /// 3. new movies from the device go to the account.
 /// Throws when a request fails. Unsent changes stay marked and go with the next sync.
+@MainActor
 func syncSavedMovies(_ context: ModelContext, cloud: SavedMoviesCloud) async throws {
     try await sendRemovals(context, cloud: cloud)
     try await mergeAccountMovies(context, cloud: cloud)
