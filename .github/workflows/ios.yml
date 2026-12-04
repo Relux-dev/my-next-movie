@@ -10,7 +10,8 @@ on:
 
 jobs:
   test:
-    runs-on: macos-26
+    # The arm64 macos-26 runners are often not available, the Intel ones are.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
