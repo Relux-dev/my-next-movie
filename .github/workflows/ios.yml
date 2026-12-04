@@ -88,5 +88,10 @@ jobs:
             echo "---- swift-format diff ----"
             head -n 1500 format.diff
           } > report.txt
+          if ! grep -q "\.swift:" lint.log && [ ! -s format.diff ]; then
+            echo "No lint findings and no formatting changes."
+            exit 0
+          fi
           message=$(sed -e 's/%/%25/g' report.txt | awk '{ printf "%s%%0A", $0 }')
           echo "::error title=Lint::$message"
+          exit 1
